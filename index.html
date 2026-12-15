@@ -81,6 +81,16 @@ textarea.in{resize:vertical;line-height:1.55}
 .nav svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav .cnt{margin-left:auto;font-size:11px;background:var(--acc);color:var(--acc-ink);border-radius:20px;padding:1px 7px}
 .side .foot{margin-top:auto;display:flex;flex-direction:column;gap:6px;padding:12px 4px 0}
+.cdot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);flex:none}
+.cdot.ok{background:var(--ok)}.cdot.busy{background:var(--warn)}.cdot.bad{background:var(--bad)}
+#cchip{display:flex;align-items:center;gap:8px;justify-content:flex-start}
+#cdotm{display:none;position:fixed;top:8px;right:8px;z-index:30;border:0;background:var(--card);border-radius:20px;padding:7px;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+.cstat{display:flex;align-items:center;gap:8px;margin:2px 0 12px;font-weight:500}
+.cmodal{position:fixed;inset:0;z-index:250;background:rgba(20,22,18,.55);display:grid;place-items:center;padding:20px}
+.cmodal .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;max-width:460px;width:100%;box-shadow:var(--shadow)}
+.cmodal .opt{display:block;width:100%;text-align:left;margin-top:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.cmodal .opt:hover{border-color:var(--acc)}
+.cmodal .opt b{display:block}.cmodal .opt span{font-size:13px;color:var(--mute)}
 main{flex:1;min-width:0;padding:30px clamp(16px,4vw,44px) 60px;max-width:1240px}
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
 .top h2{font-size:30px;line-height:1.1}
@@ -110,6 +120,7 @@ main{flex:1;min-width:0;padding:30px clamp(16px,4vw,44px) 60px;max-width:1240px}
  #app.on{flex-direction:column}
  .side{position:fixed;bottom:0;left:0;right:0;top:auto;width:auto;height:auto;flex-direction:row;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);z-index:20;gap:0;justify-content:space-around;overflow:visible}
  .brand,.side .foot{display:none}
+ #cdotm{display:block}
  .nav{flex-direction:row;width:100%;overflow-x:auto;gap:0;scrollbar-width:none}
  .nav::-webkit-scrollbar{display:none}
  .nav button{flex-direction:column;gap:2px;font-size:10.5px;padding:6px 4px;flex:0 0 auto;min-width:62px;align-items:center;text-align:center;box-shadow:none!important}
@@ -127,9 +138,11 @@ main{flex:1;min-width:0;padding:30px clamp(16px,4vw,44px) 60px;max-width:1240px}
     <div class="brand"><div class="mark">Z</div><div><b>Life Planner</b><small id="startnote"></small></div></div>
     <nav class="nav" id="nav"></nav>
     <div class="foot">
+      <button class="btn sm ghost" id="cchip" title="Cloud sync"><span class="cdot" id="cdot1"></span><span id="clab">Cloud</span></button>
       <button class="btn sm ghost" id="bout">Sign out</button>
     </div>
   </aside>
+  <button id="cdotm" aria-label="Cloud sync status"><span class="cdot" id="cdot2"></span></button>
   <main id="view"></main>
 </div>
 <button class="ppill" id="ppill" hidden></button>
@@ -441,6 +454,7 @@ async function flush() {
   const json = JSON.stringify(S);
   try { localStorage.setItem(LS_KEY, json); } catch (e) {}
   if (idb) { try { await tx("kv", "readwrite", s => s.put(JSON.parse(json), "state")); } catch (e) {} }
+  Cloud.onLocal();
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 window.addEventListener("pagehide", flush);
@@ -1422,7 +1436,7 @@ $("#impfile").onchange = async e => {
   } catch (x) { toast("That file isn't a valid planner backup."); }
 };
 function vSettings(v) {
-  v.append(header("Settings", "Password, backups and sign-out."));
+  v.append(header("Settings", "Cloud sync, password, backups and sign-out."));
   const c = getCred();
   const cp = h("input", { class: "in", type: "password", autocomplete: "current-password", id: "sp0" }), nl = h("input", { class: "in", autocomplete: "username", id: "sl", value: c.user, spellcheck: "false", autocapitalize: "none" }),
     np = h("input", { class: "in", type: "password", autocomplete: "new-password", id: "sp1" }), rp = h("input", { class: "in", type: "password", autocomplete: "new-password", id: "sp2" });
@@ -1448,8 +1462,277 @@ function vSettings(v) {
     h("p", { class: "mute", style: "margin-top:0" }, "Saves tasks, tracker, both finance sections, notes, aims, writing, timer history and mind maps to one file. Uploaded books and files are not included — keep your originals."),
     h("div", { class: "row wrap" }, h("button", { class: "btn", onclick: backup }, "Back up data"), h("button", { class: "btn", onclick: () => $("#impfile").click() }, "Restore backup")),
     h("h3", { style: "margin-top:22px" }, "Session"), h("button", { class: "btn", onclick: signOut }, "Sign out"));
-  v.append(h("div", { class: "setgrid" }, f, b));
+  v.append(h("div", { class: "setgrid" }, cloudCard(), f, b));
 }
+
+/* ================== CLOUD SYNC (Firebase) ================== */
+const FB_CONFIG = {
+  apiKey: "AIzaSyCdQbbKIE09XfkMO1p070KB-9V5WPZx6jE",
+  authDomain: "zhan-planner.firebaseapp.com",
+  projectId: "zhan-planner",
+  storageBucket: "zhan-planner.firebasestorage.app",
+  messagingSenderId: "356446812580",
+  appId: "1:356446812580:web:ddd2ba973fed495416e931"
+};
+const FB_BASE = "https://www.gstatic.com/firebasejs/10.14.1/";
+const CLOUD_KEY = "zhan_planner_cloud_v1";
+const SYNC_KEYS = ["cur", "cur2", "tasks", "tx", "tx2", "notes", "aims", "writes", "trk", "pomo", "pset", "maps"]; // files & boxes stay on the device
+const CHUNK = 200000;
+
+function h53(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + "." + str.length;
+}
+function cmLoad() {
+  try { const m = JSON.parse(localStorage.getItem(CLOUD_KEY) || "null"); if (m && typeof m === "object") return { uid: m.uid || null, init: !!m.init, h: m.h || {}, dh: m.dh || {}, rev: m.rev || {} }; } catch (e) {}
+  return { uid: null, init: false, h: {}, dh: {}, rev: {} };
+}
+function cmSave() { try { localStorage.setItem(CLOUD_KEY, JSON.stringify(Cloud.meta)); } catch (e) {} }
+function authErr(x) {
+  const c = (x && x.code) || "";
+  if (/invalid-credential|wrong-password|user-not-found/.test(c)) return "Wrong email or password.";
+  if (c === "auth/invalid-email") return "That email address isn't valid.";
+  if (c === "auth/missing-password") return "Enter the password.";
+  if (c === "auth/too-many-requests") return "Too many attempts. Wait a few minutes and try again.";
+  if (c === "auth/network-request-failed") return "No internet connection.";
+  if (c === "auth/operation-not-allowed") return "Email/password sign-in is not switched on in Firebase (Authentication → Sign-in method).";
+  if (c === "auth/unauthorized-domain") return "This website address is not allowed in Firebase (Authentication → Settings → Authorized domains).";
+  return "Could not connect" + (c ? " (" + c + ")" : "") + ".";
+}
+function fsErr(x) {
+  const c = (x && x.code) || "";
+  if (c === "permission-denied") return "The cloud database refused access. Check the Firestore rules.";
+  if (c === "unavailable") return "The cloud can't be reached right now. Changes are kept on this device.";
+  if (c === "not-found" || c === "failed-precondition") return "The Firestore database isn't set up yet (Firebase console → Firestore Database → Create).";
+  return "Sync problem" + (c ? " (" + c + ")" : "") + ".";
+}
+
+const Cloud = {
+  st: "off",          // off | loading | unavailable | out | on
+  sync: "idle",       // idle | syncing | offline | error | choose
+  msg: "", user: null, fb: null, auth: null, db: null, unsub: null,
+  meta: cmLoad(), pushing: false, again: false, timer: null, blocked: false,
+  remoteN: {}, lastRemote: {}, last: 0, card: null, cardMode: "", modal: null, rtimer: null
+};
+const defHash = () => { const D = defaultState(), o = {}; for (const k of SYNC_KEYS) o[k] = h53(JSON.stringify(D[k])); return o; };
+const hasData = get => { const D = defHash(); return SYNC_KEYS.some(k => { const j = get(k); return j != null && h53(j) !== D[k]; }); };
+
+Cloud.start = async function () {
+  if (Cloud.fb || Cloud.st === "loading") return;
+  Cloud.st = "loading"; cloudUi();
+  try {
+    const [A, Au, F] = await Promise.all([import(FB_BASE + "firebase-app.js"), import(FB_BASE + "firebase-auth.js"), import(FB_BASE + "firebase-firestore.js")]);
+    const app = A.initializeApp(FB_CONFIG);
+    Cloud.fb = { A, Au, F }; Cloud.auth = Au.getAuth(app); Cloud.db = F.getFirestore(app);
+    Au.onAuthStateChanged(Cloud.auth, u => { if (u) Cloud.attach(u); else Cloud.detach(); });
+  } catch (e) { Cloud.st = "unavailable"; cloudUi(); }
+};
+Cloud.attach = function (u) {
+  Cloud.user = u; Cloud.st = "on"; Cloud.sync = navigator.onLine ? "syncing" : "offline";
+  if (Cloud.meta.uid !== u.uid) { Cloud.meta = { uid: u.uid, init: false, h: {}, dh: {}, rev: {} }; cmSave(); }
+  if (Cloud.unsub) Cloud.unsub();
+  const F = Cloud.fb.F;
+  Cloud.unsub = F.onSnapshot(F.collection(Cloud.db, "users", u.uid, "planner"),
+    snap => { try { Cloud.onSnap(snap); } catch (e) { Cloud.sync = "error"; Cloud.msg = "Sync problem."; cloudUi(); } },
+    err => { Cloud.sync = "error"; Cloud.msg = fsErr(err); cloudUi(); });
+  cloudUi();
+};
+Cloud.detach = function () {
+  if (Cloud.unsub) Cloud.unsub(); Cloud.unsub = null; Cloud.user = null; Cloud.blocked = false;
+  Cloud.st = Cloud.fb ? "out" : Cloud.st; Cloud.sync = "idle"; closeChoose(); cloudUi();
+};
+
+// what the cloud holds right now, one entry per section
+function readRemote(snap) {
+  const groups = {}, out = {};
+  snap.docs.forEach(d => { const x = d.data(); if (!x || typeof x.key !== "string") return; (groups[x.key] = groups[x.key] || []).push({ x, pend: d.metadata.hasPendingWrites }); });
+  for (const k of Object.keys(groups)) {
+    const g = groups[k], p0 = g.find(o => o.x.i === 0); if (!p0) continue;
+    const rev = p0.x.rev, n = p0.x.n, parts = []; let ok = true, pend = false;
+    for (let i = 0; i < n; i++) { const o = g.find(o => o.x.i === i && o.x.rev === rev); if (!o) { ok = false; break; } parts.push(o.x.d); pend = pend || o.pend; }
+    Cloud.remoteN[k] = n;
+    if (ok) out[k] = { rev, n, json: parts.join(""), pend };
+  }
+  return out;
+}
+Cloud.onSnap = function (snap) {
+  const remote = readRemote(snap); Cloud.lastRemote = remote;
+  if (!Cloud.meta.init) {
+    if (snap.metadata.fromCache || Cloud.blocked) return;           // wait for the real answer from the server
+    const rh = hasData(k => remote[k] ? remote[k].json : null), lh = hasData(k => JSON.stringify(S[k]));
+    if (!rh && !lh) { Cloud.meta.init = true; for (const k of SYNC_KEYS) { const hs = h53(JSON.stringify(S[k])); Cloud.meta.h[k] = hs; Cloud.meta.dh[k] = hs; } cmSave(); }
+    else if (!rh) { Cloud.meta.init = true; Cloud.meta.h = {}; cmSave(); Cloud.onLocal(); }
+    else if (!lh) { applyRemote(remote, true); Cloud.meta.init = true; cmSave(); }
+    else { Cloud.choose(); return; }
+  } else {
+    const changed = [];
+    for (const k of SYNC_KEYS) {
+      const r = remote[k]; if (!r || r.pend) continue;
+      const lr = Cloud.meta.rev[k] || 0, rhash = (() => { try { return h53(JSON.stringify(JSON.parse(r.json))); } catch (e) { return ""; } })();
+      if (r.rev > lr) { if (rhash && rhash !== Cloud.meta.h[k]) changed.push(k); else if (rhash) { Cloud.meta.rev[k] = r.rev; } }
+      else if (r.rev < lr && !Cloud.pushing && rhash && rhash !== Cloud.meta.h[k]) { Cloud.meta.h[k] = ""; } // another device overwrote our newer copy: send it again
+    }
+    if (changed.length) { const sub = {}; changed.forEach(k => sub[k] = remote[k]); applyRemote(sub, false); }
+  }
+  Cloud.last = Date.now(); Cloud.onLocal(); Cloud.settle();
+};
+function applyRemote(remote, all) {
+  for (const k of SYNC_KEYS) {
+    const r = remote[k]; if (!r) continue;
+    try { S[k] = JSON.parse(r.json); } catch (e) { continue; }
+    const hs = h53(JSON.stringify(S[k])); Cloud.meta.h[k] = hs; Cloud.meta.dh[k] = hs; Cloud.meta.rev[k] = r.rev;
+  }
+  migrate(); cmSave(); flush(); cloudRerender();
+}
+function cloudRerender() {
+  clearTimeout(Cloud.rtimer);
+  const a = document.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.id !== "impfile" && a.id !== "xfile";
+  if (typing || MM.drag || MM.pan) { Cloud.rtimer = setTimeout(cloudRerender, 1500); return; }
+  if (S && $("#app").classList.contains("on")) render();
+}
+
+// called after every local save: notice which sections changed and send them
+Cloud.onLocal = function () {
+  if (!S || !Cloud.meta.init) return;
+  const now = Date.now(); let dirty = false;
+  for (const k of SYNC_KEYS) {
+    const hs = h53(JSON.stringify(S[k]));
+    if (hs !== Cloud.meta.dh[k]) { Cloud.meta.dh[k] = hs; Cloud.meta.rev[k] = now; }
+    if (hs !== Cloud.meta.h[k]) dirty = true;
+  }
+  cmSave();
+  if (dirty && Cloud.user && !Cloud.blocked) { Cloud.sync = navigator.onLine ? "syncing" : "offline"; cloudUi(); clearTimeout(Cloud.timer); Cloud.timer = setTimeout(cloudPush, 1200); }
+};
+Cloud.settle = function () {
+  if (!Cloud.user || Cloud.blocked) return;
+  const dirty = SYNC_KEYS.some(k => h53(JSON.stringify(S[k])) !== Cloud.meta.h[k]);
+  Cloud.sync = !navigator.onLine ? "offline" : (dirty || Cloud.pushing) ? "syncing" : "idle";
+  cloudUi();
+};
+async function cloudPush() {
+  if (!Cloud.user || Cloud.blocked || !Cloud.meta.init || !S) return;
+  if (Cloud.pushing) { Cloud.again = true; return; }
+  Cloud.pushing = true;
+  try {
+    for (let round = 0; round < 6; round++) {
+      Cloud.again = false;
+      const jobs = [];
+      for (const k of SYNC_KEYS) {
+        const json = JSON.stringify(S[k]), hs = h53(json);
+        if (hs !== Cloud.meta.h[k]) jobs.push({ k, json, hs, rev: Cloud.meta.rev[k] || (Cloud.meta.rev[k] = Date.now()) });
+      }
+      if (!jobs.length) break;
+      Cloud.sync = navigator.onLine ? "syncing" : "offline"; cloudUi();
+      const F = Cloud.fb.F, b = F.writeBatch(Cloud.db), uidv = Cloud.user.uid;
+      for (const j of jobs) {
+        const parts = []; for (let i = 0; i < j.json.length; i += CHUNK) parts.push(j.json.slice(i, i + CHUNK)); if (!parts.length) parts.push("");
+        parts.forEach((d, i) => b.set(F.doc(Cloud.db, "users", uidv, "planner", j.k + "__" + i), { key: j.k, i, n: parts.length, rev: j.rev, d }));
+        for (let i = parts.length; i < (Cloud.remoteN[j.k] || 0); i++) b.delete(F.doc(Cloud.db, "users", uidv, "planner", j.k + "__" + i));
+        Cloud.remoteN[j.k] = parts.length;
+      }
+      await b.commit();
+      for (const j of jobs) Cloud.meta.h[j.k] = j.hs;
+      cmSave(); Cloud.last = Date.now();
+    }
+    Cloud.sync = navigator.onLine ? "idle" : "offline";
+  } catch (e) {
+    Cloud.sync = "error"; Cloud.msg = fsErr(e);
+    clearTimeout(Cloud.timer); Cloud.timer = setTimeout(cloudPush, 15000);
+  } finally { Cloud.pushing = false; cloudUi(); }
+  if (Cloud.again) setTimeout(cloudPush, 300);
+}
+window.addEventListener("online", () => { if (Cloud.user) { Cloud.onLocal(); cloudPush(); Cloud.settle(); } });
+window.addEventListener("offline", () => { if (Cloud.user) Cloud.settle(); });
+
+// both sides already hold data the first time this device is connected: let Zhan choose
+function closeChoose() { if (Cloud.modal) { Cloud.modal.remove(); Cloud.modal = null; } }
+async function cloudBackupRemote(remote) {
+  const o = {}; for (const k of SYNC_KEYS) { if (remote[k]) { try { o[k] = JSON.parse(remote[k].json); } catch (e) {} } }
+  try { await saveFile("planner-cloud-copy-" + todayIso() + ".json", JSON.stringify(o, null, 2)); } catch (e) {}
+}
+Cloud.useCloud = async function () {
+  const remote = Cloud.lastRemote; await backup(); applyRemote(remote, true);
+  Cloud.meta.init = true; Cloud.blocked = false; cmSave(); closeChoose(); Cloud.onLocal(); Cloud.settle(); toast("This device now matches the cloud.");
+};
+Cloud.useDevice = async function () {
+  await cloudBackupRemote(Cloud.lastRemote);
+  Cloud.meta.init = true; Cloud.meta.h = {}; Cloud.meta.dh = {}; Cloud.meta.rev = {}; Cloud.blocked = false; cmSave(); closeChoose();
+  Cloud.onLocal(); cloudPush(); toast("The cloud now matches this device.");
+};
+Cloud.choose = function () {
+  Cloud.blocked = true; Cloud.sync = "choose"; closeChoose();
+  const m = h("div", { class: "cmodal", role: "dialog", "aria-modal": "true", "aria-label": "Choose which data to keep" },
+    h("div", { class: "box" },
+      h("h3", null, "Data found on both sides"),
+      h("p", { class: "mute", style: "margin:8px 0 4px" }, "This device already has planner data, and your cloud account has data too. Which copy should be kept? A backup file of the copy that gets replaced is downloaded first, so nothing is lost."),
+      h("button", { class: "opt", onclick: () => Cloud.useCloud() }, h("b", null, "Use the cloud copy"), h("span", null, "This device is replaced with what is in the cloud.")),
+      h("button", { class: "opt", onclick: () => Cloud.useDevice() }, h("b", null, "Use this device's copy"), h("span", null, "The cloud is replaced with what is on this device.")),
+      h("button", { class: "opt", onclick: () => { closeChoose(); Cloud.blocked = false; Cloud.fb.Au.signOut(Cloud.auth); } }, h("b", null, "Decide later"), h("span", null, "Disconnect for now. Nothing changes anywhere."))));
+  Cloud.modal = m; document.body.append(m); cloudUi();
+};
+
+// ---- status chip, dot and Settings card ----
+function cloudInfo() {
+  if (Cloud.st === "unavailable") return ["Cloud off", "", "The cloud library can't be reached from this page (no internet, or it is blocked). Your data stays safe on this device."];
+  if (Cloud.st === "loading" || Cloud.st === "off") return ["Connecting…", "busy", ""];
+  if (Cloud.st === "out") return ["Not connected", "", ""];
+  if (Cloud.sync === "choose") return ["Choose data", "busy", "Waiting for your choice."];
+  if (Cloud.sync === "error") return ["Sync error", "bad", Cloud.msg];
+  if (!navigator.onLine || Cloud.sync === "offline") return ["Offline", "", "Changes are kept on this device and sent when you are back online."];
+  if (Cloud.sync === "syncing") return ["Syncing…", "busy", ""];
+  return ["Synced", "ok", Cloud.last ? "Last checked " + new Date(Cloud.last).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""];
+}
+function cloudUi() {
+  const [label, cls, detail] = cloudInfo();
+  const l = $("#clab"); if (l) l.textContent = label;
+  for (const id of ["#cdot1", "#cdot2"]) { const d = $(id); if (d) d.className = "cdot " + cls; }
+  const m = $("#cdotm"); if (m) m.title = "Cloud sync: " + label;
+  const c = $("#cchip"); if (c) c.title = "Cloud sync: " + label;
+  const mode = Cloud.st === "on" ? "on" : Cloud.st;
+  if (Cloud.card && Cloud.card.isConnected) {
+    if (Cloud.cardMode !== mode) fillCloudCard();
+    else { const s = $("#cstat", Cloud.card); if (s) { s.replaceChildren(h("span", { class: "cdot " + cls }), h("span", null, label + (detail ? " · " + detail : ""))); } }
+  }
+}
+function cloudCard() { Cloud.card = h("div", { class: "card", id: "cloudcard" }); fillCloudCard(); return Cloud.card; }
+function fillCloudCard() {
+  const c = Cloud.card; if (!c) return;
+  const mode = Cloud.st === "on" ? "on" : Cloud.st; Cloud.cardMode = mode; c.replaceChildren(h("h3", null, "Cloud sync"));
+  const [label, cls, detail] = cloudInfo();
+  if (mode === "unavailable") { c.append(h("p", { class: "mute" }, detail)); return; }
+  if (mode === "loading" || mode === "off") { c.append(h("p", { class: "mute" }, "Connecting to the cloud…")); return; }
+  if (mode === "out") {
+    const em = h("input", { class: "in", id: "cem", type: "email", autocomplete: "email", spellcheck: "false", autocapitalize: "none" });
+    const pw = h("input", { class: "in", id: "cpw", type: "password", autocomplete: "current-password" });
+    const msg = h("div", { class: "err", role: "alert" }), btn = h("button", { class: "btn primary" }, "Connect");
+    c.append(h("p", { class: "mute", style: "margin-top:0" }, "Sign in once on every device with your cloud account (the email and password created in Firebase). After that the planner keeps your phone and computer in sync. Uploaded books and files are not synced."),
+      h("form", { onsubmit: async e => {
+        e.preventDefault(); msg.textContent = ""; btn.disabled = true;
+        try { await Cloud.fb.Au.signInWithEmailAndPassword(Cloud.auth, em.value.trim(), pw.value); pw.value = ""; }
+        catch (x) { msg.textContent = authErr(x); }
+        btn.disabled = false;
+      } },
+        h("div", { class: "fld" }, h("label", { for: "cem" }, "Cloud email"), em),
+        h("div", { class: "fld" }, h("label", { for: "cpw" }, "Cloud password"), pw),
+        btn, msg));
+    return;
+  }
+  const arm = (txt, fn) => { const b = h("button", { class: "btn sm danger" }, txt); let armed = false, t; b.onclick = () => { if (!armed) { armed = true; b.textContent = "Sure? Click again"; t = setTimeout(() => { armed = false; b.textContent = txt; }, 3000); } else { clearTimeout(t); armed = false; b.textContent = txt; fn(); } }; return b; };
+  c.append(h("p", { class: "mute", style: "margin:0 0 8px" }, "Connected as " + (Cloud.user && Cloud.user.email || "your cloud account") + ". Tasks, tracker, both finance sections, notes, aims, writing, timer history and mind maps are kept in sync. Uploaded books and files stay on each device."),
+    h("div", { class: "cstat", id: "cstat" }, h("span", { class: "cdot " + cls }), h("span", null, label + (detail ? " · " + detail : ""))),
+    h("div", { class: "row wrap" },
+      h("button", { class: "btn", onclick: () => { Cloud.onLocal(); cloudPush(); toast("Checking the cloud…"); } }, "Sync now"),
+      h("button", { class: "btn", onclick: () => Cloud.fb.Au.signOut(Cloud.auth) }, "Disconnect")),
+    h("div", { class: "small mute", style: "margin:16px 0 6px" }, "If the two copies ever disagree, you can force one side:"),
+    h("div", { class: "row wrap" },
+      arm("Replace cloud with this device", () => Cloud.useDevice()),
+      arm("Replace this device with cloud", () => Cloud.useCloud())));
+}
+$("#cchip").onclick = $("#cdotm").onclick = () => go("set");
+
 
 /* ================== boot ================== */
 async function enter() {
@@ -1457,6 +1740,7 @@ async function enter() {
   await loadState();
   $("#startnote").textContent = "since " + fmtShort(START) + " 2026";
   render();
+  Cloud.start();
 }
 (async function boot() { if (signedIn()) await enter(); else $("#lu").focus(); })();
 </script>
