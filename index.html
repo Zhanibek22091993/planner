@@ -194,7 +194,26 @@ main{flex:1;min-width:0;padding:30px clamp(16px,4vw,44px) 60px;max-width:1240px}
 .dot.i{background:var(--ok)}.dot.o{background:var(--bad)}
 .calwrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
 @media (max-width:1000px){.calwrap{grid-template-columns:1fr}}
-@media (max-width:560px){.cell{min-height:58px;padding:4px}.cell .ch{display:none}.cell .more{display:none}}
+.agenda{display:none}
+@media (max-width:560px){
+ .cell{min-height:58px;padding:4px;gap:2px}
+ .cell .ch{display:block;height:4px;padding:0;font-size:0;line-height:0;border-radius:2px;background:var(--acc);text-decoration:none}
+ .cell .ch.d{background:var(--ok);opacity:.55}
+ .cell .more{display:none}
+ .agenda{display:block;margin-top:14px}
+ .agenda h3{margin:0 0 6px}
+ .ag{display:flex;gap:12px;width:100%;text-align:left;padding:10px 0;border:0;border-top:1px solid var(--line);background:transparent;align-items:flex-start}
+ .ag:first-of-type{border-top:0}
+ .ag .ad{flex:0 0 40px;text-align:center;line-height:1.1}
+ .ag .ad b{display:block;font-size:19px;font-family:var(--serif,inherit)}
+ .ag .ad span{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+ .ag.today .ad b{color:var(--acc)}
+ .ag .ai{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:14px}
+ .ag .at{overflow-wrap:anywhere}
+ .ag .at.d{text-decoration:line-through;color:var(--mute)}
+ .ag .am{font-size:12px;color:var(--mute)}
+ .ag.sel{background:var(--acc-soft);margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:10px}
+}
 .pill-sec{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:14px 0 4px;font-weight:600}
 /* finance */
 .stat{padding:16px 18px;border-radius:14px;border:1px solid var(--line);background:var(--card)}
@@ -860,7 +879,20 @@ function vCal(v) {
     panel.append(h("div", { class: "pill-sec" }, "Money"));
     dt.forEach(x => panel.append(h("div", { class: "row small", style: "justify-content:space-between;padding:4px 0" }, h("span", null, x.cat || (x.type === "income" ? "Income" : "Expense")), h("b", { style: "color:var(--" + (x.type === "income" ? "ok" : "bad") + ")" }, (x.type === "income" ? "+" : "−") + fmtMoney(x.amount).replace("−", "")))));
   }
-  v.append(h("div", { class: "calwrap" }, h("div", null, grid), panel));
+  const ag = h("div", { class: "card agenda" }, h("h3", null, "Planned in " + MONTHS[V.calM]));
+  const dimN = new Date(V.calY, V.calM + 1, 0).getDate();
+  for (let d = 1; d <= dimN; d++) {
+    const ds = iso(new Date(V.calY, V.calM, d)); if (ds < START) continue;
+    const tl = tasksFor("day", ds), xl = S.tx.filter(x => x.date === ds); if (!tl.length && !xl.length) continue;
+    const inc = xl.filter(x => x.type === "income").reduce((a, x) => a + x.amount, 0), exp = xl.filter(x => x.type !== "income").reduce((a, x) => a + x.amount, 0);
+    ag.append(h("button", { class: "ag" + (ds === t ? " today" : "") + (ds === V.sel ? " sel" : ""), "aria-label": fmtDay(ds), onclick: () => { V.sel = ds; render(); const pn = $(".calwrap > .card"); if (pn && pn.scrollIntoView) pn.scrollIntoView({ block: "start" }); } },
+      h("div", { class: "ad" }, h("b", null, d), h("span", null, WD[parse(ds).getDay()])),
+      h("div", { class: "ai" },
+        tl.map(x => h("div", { class: "at" + (isDone(x, ds) ? " d" : "") }, x.title)),
+        xl.length > 0 && h("div", { class: "am" }, [inc > 0 && "+" + fmtMoney(inc, S.cur), exp > 0 && "−" + fmtMoney(exp, S.cur)].filter(Boolean).join("  ·  ")))));
+  }
+  if (ag.children.length === 1) ag.append(h("div", { class: "empty" }, "Nothing planned this month yet."));
+  v.append(h("div", { class: "calwrap" }, h("div", null, grid, ag), panel));
 }
 
 /* ================== TRACKER ================== */
