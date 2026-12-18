@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f1e8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Life Planner">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>Zhan's Life Planner</title>
 <meta name="claude:search" content="A private personal planner website with a login. It has daily, weekly and monthly to-do lists, a month calendar, a 15-category habit tracker table with minimums and analytics, two income and expense trackers (Finance and FinALs), notes sorted into inbox, urgent, not urgent and topic sections, aims, daily free writing, a Pomodoro timer, a mind map tool, and seven renameable file boxes with an in-site viewer for books. Excel export and import, password change. Warm paper-like look. Similar to a bullet journal or personal dashboard.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -98,6 +106,9 @@ main{flex:1;min-width:0;padding:30px clamp(16px,4vw,44px) 60px;max-width:1240px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
 .card h3{font-size:18px;margin-bottom:12px}
 .grid{display:grid;gap:16px}
+.grid>*,#trkAn{min-width:0}
+.arow-wrap{overflow-x:auto;max-width:100%}
+.arow-wrap .inner{min-width:560px}
 .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -117,20 +128,20 @@ main{flex:1;min-width:0;padding:30px clamp(16px,4vw,44px) 60px;max-width:1240px}
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-size:14px;z-index:300;max-width:90vw;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .ppill{position:fixed;right:18px;bottom:18px;z-index:40;background:var(--acc);color:var(--acc-ink);border:0;border-radius:30px;padding:9px 16px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25);font-variant-numeric:tabular-nums}
 @media (max-width:860px){
- #app.on{flex-direction:column}
- .side{position:fixed;bottom:0;left:0;right:0;top:auto;width:auto;height:auto;flex-direction:row;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);z-index:20;gap:0;justify-content:space-around;overflow:visible}
+ #app.on{flex-direction:row}
+ .side{position:fixed;top:0;bottom:0;left:0;right:auto;width:calc(68px + env(safe-area-inset-left));height:auto;flex-direction:column;padding:calc(8px + env(safe-area-inset-top)) 4px calc(44px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left));border-right:1px solid var(--line);border-bottom:0;z-index:20;gap:0;justify-content:flex-start;overflow-x:hidden;overflow-y:auto;scrollbar-width:none}
+ .side::-webkit-scrollbar{display:none}
  .brand,.side .foot{display:none}
- #cdotm{display:block}
- .nav{flex-direction:row;width:100%;overflow-x:auto;gap:0;scrollbar-width:none}
- .nav::-webkit-scrollbar{display:none}
- .nav button{flex-direction:column;gap:2px;font-size:10.5px;padding:6px 4px;flex:0 0 auto;min-width:62px;align-items:center;text-align:center;box-shadow:none!important}
+ #cdotm{display:block;top:auto;bottom:calc(12px + env(safe-area-inset-bottom));left:calc(30px + env(safe-area-inset-left));right:auto;box-shadow:none;background:transparent;z-index:25}
+ .nav{flex-direction:column;width:100%;overflow:visible;gap:2px}
+ .nav button{flex-direction:column;gap:2px;font-size:10.5px;padding:8px 2px;width:100%;min-width:0;align-items:center;text-align:center;box-shadow:none!important;border-radius:12px}
  .nav button.on{background:var(--acc-soft);color:var(--acc)}
  .nav .cnt{display:none}
- main{padding:20px 14px 100px}
+ main{padding:calc(22px + env(safe-area-inset-top)) 12px calc(40px + env(safe-area-inset-bottom)) calc(80px + env(safe-area-inset-left));width:100%}
  .g2,.g3,.g4{grid-template-columns:1fr}
  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
  .top h2{font-size:25px}
- .ppill{bottom:84px}
+ .ppill{bottom:calc(18px + env(safe-area-inset-bottom))}
 }
 </style>
 <div id="app">
@@ -523,6 +534,7 @@ function renderNav() {
     if (id === "notes" && inbox) b.append(h("span", { class: "cnt" }, inbox));
     nav.append(b);
   }
+  const on = nav.querySelector(".on"), rail = nav.parentElement; if (on && rail && rail.scrollHeight > rail.clientHeight) rail.scrollTop = on.offsetTop - (rail.clientHeight - on.offsetHeight) / 2;
 }
 function cleanWrites(keep) {
   const n = S.writes.length; S.writes = S.writes.filter(w => w.text.trim() || w.date === keep);
@@ -1743,6 +1755,7 @@ async function enter() {
   Cloud.start();
 }
 (async function boot() { if (signedIn()) await enter(); else $("#lu").focus(); })();
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
 </script>
 </body>
 </html>
